@@ -1,0 +1,322 @@
+-- Murder Mystery 2 Kill Manager (Fixed - No Freezes, Click-Only)
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Anti-cheat bypass (safer hook)
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+    local method = getnamecallmethod()
+    local args = {...}
+    if self == ReplicatedStorage.MainEvent and method == "FireServer" then
+        return
+    end
+    return oldNamecall(self, ...)
+end)
+
+-- Main GUI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "KillManager"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+-- Draggable KM Icon (48x48px, top-left)
+local Icon = Instance.new("TextButton")
+Icon.Name = "KMIcon"
+Icon.Size = UDim2.new(0, 48, 0, 48)
+Icon.Position = UDim2.new(0, 12, 0, 12)
+Icon.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+Icon.Text = "KM"
+Icon.TextColor3 = Color3.fromRGB(255, 255, 255)
+Icon.TextScaled = true
+Icon.Font = Enum.Font.GothamBold
+Icon.BorderSizePixel = 0
+Icon.Parent = ScreenGui
+
+-- Curved corners
+local IconCorner = Instance.new("UICorner")
+IconCorner.CornerRadius = UDim.new(0, 12)
+IconCorner.Parent = Icon
+
+-- Icon drag logic
+local dragging = false
+local dragStart = nil
+local startPos = nil
+
+Icon.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = Icon.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        Icon.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+-- Main Panel (Chat-sized, ~300x220)
+local Panel = Instance.new("Frame")
+Panel.Name = "MainPanel"
+Panel.Size = UDim2.new(0, 300, 0, 220)
+Panel.Position = UDim2.new(0, 70, 0, 12) -- Relative to icon
+Panel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+Panel.BorderSizePixel = 0
+Panel.Visible = false
+Panel.Parent = ScreenGui
+
+local PanelCorner = Instance.new("UICorner")
+PanelCorner.CornerRadius = UDim.new(0, 8)
+PanelCorner.Parent = Panel
+
+local PanelStroke = Instance.new("UIStroke")
+PanelStroke.Color = Color3.fromRGB(255, 0, 0)
+PanelStroke.Thickness = 2
+PanelStroke.Parent = Panel
+
+-- Panel title
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 40)
+Title.Position = UDim2.new(0, 0, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "Kill Manager"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextScaled = true
+Title.Font = Enum.Font.GothamBold
+Title.Parent = Panel
+
+-- Kill All Button
+local KillAllBtn = Instance.new("TextButton")
+KillAllBtn.Size = UDim2.new(0, 130, 0, 40)
+KillAllBtn.Position = UDim2.new(0, 10, 0, 50)
+KillAllBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+KillAllBtn.Text = "Kill All"
+KillAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+KillAllBtn.TextScaled = true
+KillAllBtn.Font = Enum.Font.Gotham
+KillAllBtn.BorderSizePixel = 0
+KillAllBtn.Parent = Panel
+
+local KillAllCorner = Instance.new("UICorner")
+KillAllCorner.CornerRadius = UDim.new(0, 6)
+KillAllCorner.Parent = KillAllBtn
+
+-- Kill Murderer Button
+local KillMurdererBtn = Instance.new("TextButton")
+KillMurdererBtn.Size = UDim2.new(0, 130, 0, 40)
+KillMurdererBtn.Position = UDim2.new(0, 160, 0, 50)
+KillMurdererBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 50)
+KillMurdererBtn.Text = "Kill Murderer"
+KillMurdererBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+KillMurdererBtn.TextScaled = true
+KillMurdererBtn.Font = Enum.Font.Gotham
+KillMurdererBtn.BorderSizePixel = 0
+KillMurdererBtn.Parent = Panel
+
+local KillMurdererCorner = Instance.new("UICorner")
+KillMurdererCorner.CornerRadius = UDim.new(0, 6)
+KillMurdererCorner.Parent = KillMurdererBtn
+
+-- ESP Toggle Button
+local ESPBtn = Instance.new("TextButton")
+ESPBtn.Size = UDim2.new(1, -20, 0, 35)
+ESPBtn.Position = UDim2.new(0, 10, 0, 100)
+ESPBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 150)
+ESPBtn.Text = "Toggle ESP: OFF"
+ESPBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ESPBtn.TextScaled = true
+ESPBtn.Font = Enum.Font.Gotham
+ESPBtn.BorderSizePixel = 0
+ESPBtn.Parent = Panel
+
+local ESPCorner = Instance.new("UICorner")
+ESPCorner.CornerRadius = UDim.new(0, 6)
+ESPCorner.Parent = ESPBtn
+
+-- Close Button
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 30, 0, 30)
+CloseBtn.Position = UDim2.new(1, -40, 0, 5)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 50)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.TextScaled = true
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.BorderSizePixel = 0
+CloseBtn.Parent = Panel
+
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(0, 6)
+CloseCorner.Parent = CloseBtn
+
+-- ESP System
+local ESPEnabled = false
+local ESPConnections = {}
+local function CreateESP(player)
+    if player == LocalPlayer or not player.Character or not player.Character:FindFirstChild("Head") then return end
+    
+    local Highlight = Instance.new("Highlight")
+    Highlight.FillColor = Color3.fromRGB(255, 0, 0)
+    Highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    Highlight.FillTransparency = 0.5
+    Highlight.OutlineTransparency = 0
+    Highlight.Parent = player.Character
+    
+    local Billboard = Instance.new("BillboardGui")
+    Billboard.Size = UDim2.new(0, 100, 0, 50)
+    Billboard.StudsOffset = Vector3.new(0, 3, 0)
+    Billboard.Parent = player.Character.Head
+    
+    local NameLabel = Instance.new("TextLabel")
+    NameLabel.Size = UDim2.new(1, 0, 1, 0)
+    NameLabel.BackgroundTransparency = 1
+    NameLabel.Text = player.Name
+    NameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    NameLabel.TextScaled = true
+    NameLabel.Font = Enum.Font.GothamBold
+    NameLabel.Parent = Billboard
+end
+
+local function ToggleESP()
+    ESPEnabled = not ESPEnabled
+    ESPBtn.Text = "Toggle ESP: " .. (ESPEnabled and "ON" or "OFF")
+    ESPBtn.BackgroundColor3 = ESPEnabled and Color3.fromRGB(50, 150, 50) or Color3.fromRGB(50, 50, 150)
+    
+    if ESPEnabled then
+        for _, player in pairs(Players:GetPlayers()) do
+            ESPConnections[player] = player.CharacterAdded:Connect(function()
+                if player.Character then
+                    task.wait(0.1)
+                    CreateESP(player)
+                end
+            end)
+            if player.Character then
+                CreateESP(player)
+            end
+        end
+    else
+        for player, _ in pairs(ESPConnections) do
+            if player.Character then
+                local highlight = player.Character:FindFirstChild("Highlight")
+                if highlight then highlight:Destroy() end
+                local billboard = player.Character.Head:FindFirstChild("BillboardGui")
+                if billboard then billboard:Destroy() end
+            end
+        end
+        ESPConnections = {}
+    end
+end
+
+-- Kill functions (one-click only)
+local function KillAllPlayers()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            player.Character.HumanoidRootPart.CFrame = LocalPlayer.Character.HumanoidRootPart.CFrame
+            firetouchinterest(LocalPlayer.Character.HumanoidRootPart, player.Character.HumanoidRootPart, 0)
+            firetouchinterest(LocalPlayer.Character.HumanoidRootPart, player.Character.HumanoidRootPart, 1)
+        end
+    end
+end
+
+local function KillMurdererOnly()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            -- Check if murderer (has knife or red team)
+            local hasKnife = false
+            for _, tool in pairs(player.Backpack:GetChildren()) do
+                if tool.Name:lower():find("knife") then hasKnife = true break end
+            end
+            for _, tool in pairs(player.Character:GetChildren()) do
+                if tool.Name:lower():find("knife") then hasKnife = true break end
+            end
+            
+            if hasKnife then
+                player.Character.HumanoidRootPart.CFrame = LocalPlayer.Character.HumanoidRootPart.CFrame
+                firetouchinterest(LocalPlayer.Character.HumanoidRootPart, player.Character.HumanoidRootPart, 0)
+                firetouchinterest(LocalPlayer.Character.HumanoidRootPart, player.Character.HumanoidRootPart, 1)
+                break
+            end
+        end
+    end
+end
+
+-- Button animations
+local function ButtonFeedback(button)
+    local tween = TweenService:Create(button, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = button.Size * 0.95})
+    tween:Play()
+    tween.Completed:Connect(function()
+        TweenService:Create(button, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = button.Size / 0.95}):Play()
+    end)
+end
+
+-- Button connections
+KillAllBtn.MouseButton1Click:Connect(function()
+    ButtonFeedback(KillAllBtn)
+    KillAllPlayers()
+end)
+
+KillMurdererBtn.MouseButton1Click:Connect(function()
+    ButtonFeedback(KillMurdererBtn)
+    KillMurdererOnly()
+end)
+
+ESPBtn.MouseButton1Click:Connect(function()
+    ButtonFeedback(ESPBtn)
+    ToggleESP()
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    ButtonFeedback(CloseBtn)
+    local closeTween = TweenService:Create(Panel, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 0)})
+    closeTween:Play()
+    closeTween.Completed:Connect(function()
+        Panel.Visible = false
+        Panel.Size = UDim2.new(0, 300, 0, 220)
+    end)
+end)
+
+-- Icon toggle (smooth open animation)
+Icon.MouseButton1Click:Connect(function()
+    if Panel.Visible then
+        local closeTween = TweenService:Create(Panel, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 0)})
+        closeTween:Play()
+        closeTween.Completed:Connect(function()
+            Panel.Visible = false
+            Panel.Size = UDim2.new(0, 300, 0, 220)
+        end)
+    else
+        -- Update panel position relative to dragged icon
+        local iconPos = Icon.AbsolutePosition
+        Panel.Position = UDim2.new(0, iconPos.X + 60, 0, iconPos.Y)
+        Panel.Visible = true
+        Panel.Size = UDim2.new(0, 0, 0, 0)
+        local openTween = TweenService:Create(Panel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, 300, 0, 220)})
+        openTween:Play()
+    end
+end)
+
+-- Handle new players for ESP
+Players.PlayerAdded:Connect(function(player)
+    if ESPEnabled then
+        player.CharacterAdded:Connect(function()
+            task.wait(0.1)
+            CreateESP(player)
+        end)
+    end
+end)
+
+print("Kill Manager loaded - Click red KM icon (top-left) to open!")
